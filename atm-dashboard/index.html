@@ -32,7 +32,7 @@
     <script src="https://cdn.jsdelivr.net/gh/gitbrent/PptxGenJS@3.12.0/dist/pptxgen.bundle.js"></script>
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="styles.css?v=7">
+    <link rel="stylesheet" href="styles.css?v=8">
 </head>
 
 <body>
@@ -97,7 +97,7 @@
                         <h2 data-i18n="upload_title">Upload Production Data</h2>
                         <p data-i18n="upload_desc">Drag and drop your Excel file (.xlsx) here or click to browse.</p>
                         <input type="file" id="file-input" accept=".xlsx, .xls, .csv" hidden>
-                        <button class="btn btn-primary" onclick="document.getElementById('file-input').click()">
+                        <button type="button" class="btn btn-primary" onclick="event.stopPropagation(); document.getElementById('file-input').click()">
                             <span data-i18n="browse_btn">Browse File</span>
                         </button>
                     </div>
@@ -522,7 +522,8 @@
     </div>
 
     <!-- Custom JS -->
-    <script src="script.js?v=15"></script>
+    <script src="xlsx_parser.js?v=1"></script>
+    <script src="script.js?v=16"></script>
     <script src="newline_logic.js?v=5"></script>
 </body>
 

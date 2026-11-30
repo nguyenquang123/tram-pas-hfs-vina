@@ -359,26 +359,70 @@ const commonOptions = {
 };
 
 // Event Listeners
-dropZone.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dropZone.classList.add('dragover');
+const uploadCard = document.querySelector('.upload-card');
+
+function extractDroppedFile(dt) {
+    if (!dt) return null;
+    if (dt.files && dt.files.length > 0) return dt.files[0];
+    if (dt.items && dt.items.length > 0) {
+        for (let i = 0; i < dt.items.length; i++) {
+            if (dt.items[i].kind === 'file') {
+                const f = dt.items[i].getAsFile();
+                if (f) return f;
+            }
+        }
+    }
+    return null;
+}
+
+function setDropHighlight(active) {
+    if (dropZone) dropZone.classList.toggle('dragover', active);
+    if (uploadCard) uploadCard.classList.toggle('dragover', active);
+}
+
+// Click anywhere inside the dashed upload box to open the file dialog
+dropZone.addEventListener('click', (e) => {
+    if (!e.target.closest('button')) {
+        fileInput.click();
+    }
 });
 
-dropZone.addEventListener('dragleave', () => {
-    dropZone.classList.remove('dragover');
+['dragenter', 'dragover'].forEach(evtName => {
+    window.addEventListener(evtName, (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        if (uploadView && uploadView.style.display !== 'none') {
+            setDropHighlight(true);
+        }
+    });
 });
 
-dropZone.addEventListener('drop', (e) => {
+window.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget && (!e.clientX && !e.clientY)) {
+        setDropHighlight(false);
+    }
+});
+
+dropZone.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget || !dropZone.contains(e.relatedTarget)) {
+        dropZone.classList.remove('dragover');
+    }
+});
+
+window.addEventListener('drop', (e) => {
     e.preventDefault();
-    dropZone.classList.remove('dragover');
-    if (e.dataTransfer.files.length) {
-        handleFile(e.dataTransfer.files[0]);
+    setDropHighlight(false);
+    const file = extractDroppedFile(e.dataTransfer);
+    if (file) {
+        handleFile(file);
     }
 });
 
 fileInput.addEventListener('change', (e) => {
-    if (e.target.files.length) {
-        handleFile(e.target.files[0]);
+    if (e.target.files && e.target.files.length) {
+        const picked = e.target.files[0];
+        fileInput.value = '';
+        handleFile(picked);
     }
 });
 
@@ -647,11 +691,88 @@ function activateTab(viewId) {
     if (nlView) nlView.style.display = viewId === 'newline-view' ? 'block' : 'none';
 }
 
+function applyParsedPayload(payload, loadingOverlay) {
+    try {
+        if (!payload || !payload.success) {
+            console.error(payload && payload.error);
+            alert("Lỗi khi đọc file Excel: " + (payload && payload.error ? payload.error : 'Không rõ nguyên nhân'));
+            return;
+        }
+        resetAllAppState();
+        const sheets = payload.sheets || {};
+        const sheetNames = payload.sheetNames || [];
+        const roles = payload.roles || {};
+
+        const rawSheetName = roles.rawSheetName || sheetNames[0];
+        if (rawSheetName && sheets[rawSheetName]) {
+            processData(sheets[rawSheetName]);
+        }
+
+        const ctSheetName = roles.ctSheetName || sheetNames.find(n => n.includes('CT') && n.includes('Median'));
+        if (ctSheetName && sheets[ctSheetName] && typeof processNewlineData === 'function') {
+            processNewlineData(sheets[ctSheetName]);
+        }
+
+        const compareSheetName = roles.compareSheetName || sheetNames.find(n => n.includes('Compare'));
+        if (compareSheetName && sheets[compareSheetName]) {
+            window._compareData = sheets[compareSheetName];
+        }
+
+        const hasStd = rawData.length > 0;
+        const hasNl = typeof nlData !== 'undefined' && nlData.length > 0;
+
+        if (!hasStd && !hasNl) {
+            const firstCols = (rawSheetName && sheets[rawSheetName] && sheets[rawSheetName][0])
+                ? sheets[rawSheetName].slice(0, 5).flat().filter(Boolean).slice(0, 8).join(', ')
+                : 'trống';
+            alert(`${t('alert_no_data')}\nSheet đọc được: ${sheetNames.join(', ') || 'không có'}\nCần cột Serial & Thời gian (Tìm thấy mẫu: ${firstCols})`);
+        } else {
+            uploadView.style.display = 'none';
+            resetBtn.style.display = 'inline-flex';
+            exportDropdown.style.display = 'inline-block';
+            const mainTabs = document.getElementById('main-tabs');
+            if (mainTabs) mainTabs.style.display = 'flex';
+
+            setTabState('dashboard-view', hasStd);
+            setTabState('newline-view', hasNl);
+
+            if (hasStd) {
+                activateTab('dashboard-view');
+            } else {
+                activateTab('newline-view');
+                if (typeof renderNewlineDashboard === 'function') renderNewlineDashboard();
+            }
+        }
+    } catch (err) {
+        console.error(err);
+        alert("Lỗi khi phân tích bảng dữ liệu: " + (err && err.message ? err.message : String(err)));
+    } finally {
+        if (loadingOverlay) loadingOverlay.classList.add('hidden');
+    }
+}
+
+function parseWorkbookOnMainThread(buffer, loadingText, loadingOverlay) {
+    if (typeof XLSX === 'undefined' || typeof parseWorkbookBuffer !== 'function') {
+        if (loadingOverlay) loadingOverlay.classList.add('hidden');
+        alert("Không tải được thư viện đọc Excel (SheetJS). Kiểm tra kết nối mạng hoặc thử tải lại trang.");
+        return;
+    }
+    try {
+        const result = parseWorkbookBuffer(XLSX, buffer, (msg) => {
+            if (loadingText && msg) loadingText.textContent = msg;
+        });
+        applyParsedPayload({ success: true, ...result }, loadingOverlay);
+    } catch (err) {
+        applyParsedPayload({ success: false, error: err && err.message ? err.message : String(err) }, loadingOverlay);
+    }
+}
+
 function handleFile(file) {
+    if (!file) return;
     const loadingOverlay = document.getElementById('loading-overlay');
     const loadingText = loadingOverlay ? loadingOverlay.querySelector('.loading-text') : null;
     if (loadingOverlay) {
-        if (loadingText) loadingText.textContent = 'Đang đọc file Excel (Vui lòng đợi)...';
+        if (loadingText) loadingText.textContent = `Đang đọc file "${file.name}" (Vui lòng đợi)...`;
         loadingOverlay.classList.remove('hidden');
     }
 
@@ -659,79 +780,48 @@ function handleFile(file) {
         const reader = new FileReader();
 
         reader.onload = function (e) {
-            const data = new Uint8Array(e.target.result);
-            const worker = new Worker('worker.js?v=5');
+            const buffer = e.target.result;
+            if (typeof Worker === 'undefined') {
+                parseWorkbookOnMainThread(buffer, loadingText, loadingOverlay);
+                return;
+            }
+
+            let worker;
+            try {
+                worker = new Worker('worker.js?v=6');
+            } catch (err) {
+                console.warn('Worker init failed, falling back to main thread:', err);
+                parseWorkbookOnMainThread(buffer, loadingText, loadingOverlay);
+                return;
+            }
 
             worker.onmessage = function (msgEvent) {
                 const payload = msgEvent.data;
-                if (payload.type === 'progress') {
+                if (payload && payload.type === 'progress') {
                     if (loadingText && payload.message) loadingText.textContent = payload.message;
                     return;
                 }
-
-                if (payload.success) {
-                    resetAllAppState();
-                    const sheets = payload.sheets || {};
-                    const sheetNames = payload.sheetNames || [];
-                    const roles = payload.roles || {};
-
-                    const rawSheetName = roles.rawSheetName || sheetNames[0];
-                    if (rawSheetName && sheets[rawSheetName]) {
-                        processData(sheets[rawSheetName]);
-                    }
-
-                    const ctSheetName = roles.ctSheetName || sheetNames.find(n => n.includes('CT') && n.includes('Median'));
-                    if (ctSheetName && sheets[ctSheetName] && typeof processNewlineData === 'function') {
-                        processNewlineData(sheets[ctSheetName]);
-                    }
-
-                    const compareSheetName = roles.compareSheetName || sheetNames.find(n => n.includes('Compare'));
-                    if (compareSheetName && sheets[compareSheetName]) {
-                        window._compareData = sheets[compareSheetName];
-                    }
-
-                    const hasStd = rawData.length > 0;
-                    const hasNl = typeof nlData !== 'undefined' && nlData.length > 0;
-
-                    if (!hasStd && !hasNl) {
-                        alert(t('alert_no_data'));
-                    } else {
-                        uploadView.style.display = 'none';
-                        resetBtn.style.display = 'inline-flex';
-                        exportDropdown.style.display = 'inline-block';
-                        const mainTabs = document.getElementById('main-tabs');
-                        if (mainTabs) mainTabs.style.display = 'flex';
-
-                        setTabState('dashboard-view', hasStd);
-                        setTabState('newline-view', hasNl);
-
-                        if (hasStd) {
-                            activateTab('dashboard-view');
-                        } else {
-                            activateTab('newline-view');
-                            if (typeof renderNewlineDashboard === 'function') renderNewlineDashboard();
-                        }
-                    }
-                } else {
-                    console.error(payload.error);
-                    alert("Lỗi khi đọc file Excel: " + payload.error);
-                }
-                if (loadingOverlay) loadingOverlay.classList.add('hidden');
                 worker.terminate();
+                if (payload && payload.needFallback) {
+                    console.warn('Worker dependency unavailable, falling back to main thread:', payload.error);
+                    parseWorkbookOnMainThread(buffer, loadingText, loadingOverlay);
+                    return;
+                }
+                applyParsedPayload(payload, loadingOverlay);
             };
 
             worker.onerror = function (err) {
-                console.error(err);
-                alert("Lỗi Web Worker khi xử lý dữ liệu lớn!");
-                if (loadingOverlay) loadingOverlay.classList.add('hidden');
+                console.warn('Worker runtime error, falling back to main thread:', err);
                 worker.terminate();
+                parseWorkbookOnMainThread(buffer, loadingText, loadingOverlay);
             };
 
-            worker.postMessage(data.buffer, [data.buffer]);
+            // Copy via structured clone so buffer stays valid for main-thread fallback if needed
+            worker.postMessage(buffer);
         };
 
         reader.onerror = function () {
-            alert("Không thể đọc file đã chọn.");
+            alert("Không thể đọc file đã chọn. Hãy chắc chắn file không bị Excel khóa hoặc hỏng.");
             if (loadingOverlay) loadingOverlay.classList.add('hidden');
         };
 
@@ -746,9 +836,10 @@ function processData(dataArr) {
     }
 
     let headerRowIdx = -1;
-    for (let i = 0; i < Math.min(15, dataArr.length); i++) {
+    const serialKeys = new Set(['serial no.', 'serial no', 'serial / lot', 'serial', 'sn']);
+    for (let i = 0; i < Math.min(30, dataArr.length); i++) {
         const r = dataArr[i];
-        if (Array.isArray(r) && r.some(c => c !== null && String(c).trim().toLowerCase() === 'serial no.')) {
+        if (Array.isArray(r) && r.some(c => c !== null && serialKeys.has(String(c).trim().toLowerCase()))) {
             headerRowIdx = i;
             break;
         }
@@ -821,14 +912,14 @@ function processData(dataArr) {
         return -1;
     };
 
-    const serialIdx = getCol('Serial NO.', 'Serial No.');
-    const startIdx = getCol('Thời gian bắt đầu sản phẩm', 'Start Time');
-    const endIdx = getCol('Thời gian kết thúc sản xuất', 'End Time');
-    const stIdx = getCol('ST(phút)', 'ST');
-    const totalWorkIdx = getCol('Total Working Time (Minute)', 'CT Actual');
-    const congDoanIdx = getCol('Tên công đoạn');
+    const serialIdx = getCol('Serial NO.', 'Serial No.', 'Serial No', 'Serial / Lot', 'Serial', 'SN');
+    const startIdx = getCol('Thời gian bắt đầu sản phẩm', 'Start Time', 'Giờ bắt đầu');
+    const endIdx = getCol('Thời gian kết thúc sản xuất', 'End Time', 'Giờ kết thúc', 'Thời gian');
+    const stIdx = getCol('ST(phút)', 'ST', 'ST chuẩn (phút)');
+    const totalWorkIdx = getCol('Total Working Time (Minute)', 'CT Actual', 'Cycle Time (phút)', 'Cycle Time', 'Actual CT', 'CT');
+    const congDoanIdx = getCol('Tên công đoạn', 'Công đoạn');
     const lineIdx = getCol('Line');
-    const maSPIdx = getCol('MÃ SẢN PHẨM', 'Part No.');
+    const maSPIdx = getCol('MÃ SẢN PHẨM', 'Part No.', 'Mã hàng / Model', 'Mã hàng');
     const itemCodeIdx = getCol('Tên ITEMCODE', 'Part No. | Name', 'Model');
 
     if (serialIdx === -1 || totalWorkIdx === -1) return;
