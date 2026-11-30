@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Attribute P-Chart Defect Analysis</title>
+<style>
+:root {
+  --bg:#0b1120; --card:#131c31; --plot:#0c1426; --text:#f1f5f9; --muted:#94a3b8;
+  --border:#26334d; --primary:#38bdf8; --accent:#10b981; --warn:#f59e0b; --danger:#ef4444;
+  --shadow:0 8px 26px rgba(2,6,23,0.45);
+}
+[data-theme="light"] {
+  --bg:#f1f5f9; --card:#ffffff; --plot:#f8fafc; --text:#0f172a; --muted:#475569;
+  --border:#cbd5e1; --primary:#0284c7; --accent:#059669; --warn:#d97706; --danger:#dc2626;
+  --shadow:0 6px 20px rgba(15,23,42,0.08);
+}
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body {
+  margin:0; padding:22px 24px 48px; font-family:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;
+  background:var(--bg); color:var(--text); transition:background .25s ease, color .25s ease;
+  font-variant-numeric:tabular-nums; line-height:1.45;
+}
+.layout-shell { max-width:1420px; margin:0 auto; display:flex; gap:22px; align-items:flex-start; }
+.toc-rail {
+  position:sticky; top:18px; width:218px; flex-shrink:0; background:var(--card);
+  border:1px solid var(--border); border-radius:12px; padding:14px 12px; box-shadow:var(--shadow);
+}
+.toc-title { font-size:0.74rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); margin:0 0 10px 8px; }
+.toc-link {
+  display:block; padding:6px 10px; border-radius:7px; color:var(--muted); text-decoration:none;
+  font-size:0.81rem; font-weight:500; transition:all .18s ease; margin-bottom:2px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.toc-link:hover, .toc-link.active { background:rgba(56,189,248,0.13); color:var(--primary); font-weight:600; }
+.main-col { flex:1; min-width:0; }
+@media (max-width: 1180px) { .toc-rail { display:none; } }
+
+header {
+  display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;
+  margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--border);
+}
+h1 { margin:0; font-size:1.5rem; letter-spacing:-0.015em; }
+.meta { color:var(--muted); font-size:0.86rem; margin-top:4px; }
+.hdr-btns { display:flex; gap:8px; }
+.hdr-btns button, .card-actions button {
+  background:var(--card); color:var(--text); border:1px solid var(--border); padding:7px 13px;
+  border-radius:8px; cursor:pointer; font-size:0.82rem; font-weight:600; transition:all .18s ease;
+}
+.hdr-btns button:hover, .card-actions button:hover { border-color:var(--primary); color:var(--primary); transform:translateY(-1px); }
+
+.exec-banner {
+  display:flex; justify-content:space-between; align-items:center; gap:20px; flex-wrap:wrap;
+  padding:18px 22px; border-radius:14px; border:1px solid var(--border); margin-bottom:18px;
+  box-shadow:var(--shadow);
+}
+.verdict-ok { background:linear-gradient(135deg, rgba(16,185,129,0.16), rgba(16,185,129,0.03)); border-color:rgba(16,185,129,0.5); }
+.verdict-warn { background:linear-gradient(135deg, rgba(245,158,11,0.18), rgba(245,158,11,0.04)); border-color:rgba(245,158,11,0.55); }
+.verdict-bad { background:linear-gradient(135deg, rgba(239,68,68,0.18), rgba(239,68,68,0.04)); border-color:rgba(239,68,68,0.55); }
+.exec-main { flex:1; min-width:280px; }
+.exec-title-row { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
+.exec-icon { font-size:1.7rem; line-height:1; }
+.exec-eyebrow { font-size:0.72rem; font-weight:700; letter-spacing:0.08em; color:var(--muted); }
+.exec-verdict { margin:1px 0 0; font-size:1.18rem; font-weight:800; }
+.exec-insights { margin:6px 0 0; padding-left:18px; font-size:0.86rem; color:var(--text); }
+.exec-insights li { margin-bottom:3px; }
+.exec-hero {
+  background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px 22px;
+  text-align:center; min-width:116px;
+}
+.exec-hero span { display:block; font-size:0.74rem; text-transform:uppercase; color:var(--muted); font-weight:700; }
+.exec-hero strong { font-size:1.75rem; font-weight:800; color:var(--primary); }
+
+.kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:13px; margin-bottom:20px; }
+.kpi {
+  background:var(--card); border:1px solid var(--border); border-left-width:4px; border-radius:11px;
+  padding:13px 15px; display:flex; flex-direction:column; gap:5px; box-shadow:var(--shadow);
+  transition:transform .2s ease, box-shadow .2s ease;
+}
+.kpi:hover { transform:translateY(-2px); }
+.kpi-ok { border-left-color:var(--accent); }
+.kpi-warn { border-left-color:var(--warn); }
+.kpi-bad { border-left-color:var(--danger); }
+.kpi-info { border-left-color:var(--primary); }
+.k-lbl { font-size:0.75rem; color:var(--muted); font-weight:700; text-transform:uppercase; letter-spacing:0.03em; }
+.k-val { font-size:1.18rem; font-weight:700; }
+.k-sub { font-size:0.76rem; color:var(--muted); }
+.kpi-bar { width:100%; height:8px; display:block; margin:2px 0; }
+.fill-ok { fill:var(--accent); } .fill-warn { fill:var(--warn); } .fill-bad { fill:var(--danger); }
+.badge-ok { color:var(--accent); } .badge-bad { color:var(--danger); }
+
+@keyframes fadeInUp { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+.card {
+  background:var(--card); border:1px solid var(--border); border-radius:13px; padding:16px 18px;
+  margin-bottom:20px; box-shadow:var(--shadow); animation:fadeInUp .35s ease both;
+}
+.card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:10px; }
+.card-title-grp { display:flex; align-items:flex-start; gap:11px; }
+.step-num {
+  width:26px; height:26px; border-radius:50%; background:rgba(56,189,248,0.16); color:var(--primary);
+  border:1px solid rgba(56,189,248,0.4); display:inline-flex; align-items:center; justify-content:center;
+  font-size:0.82rem; font-weight:800; flex-shrink:0; margin-top:2px;
+}
+.card-head h2 { margin:0; font-size:1.08rem; }
+.card-sub { margin:3px 0 0; font-size:0.81rem; color:var(--muted); }
+.card-actions { display:flex; gap:6px; flex-shrink:0; }
+.svg-wrap { width:100%; overflow-x:auto; }
+.spc-svg { width:100%; height:auto; display:block; font-family:'Inter','Segoe UI',sans-serif; }
+
+/* SVG styles (strict separation of stroke classes vs text fill classes!) */
+.plot-bg { fill:var(--plot); stroke:var(--border); stroke-width:0.8; }
+.legend-txt { fill:var(--text); font-size:10.5px; font-weight:600; }
+.zone-c { fill:rgba(16,185,129,0.065); }
+.zone-b { fill:rgba(245,158,11,0.065); }
+.zone-a { fill:rgba(239,68,68,0.055); }
+.zone-guide { stroke:var(--border); stroke-width:0.7; stroke-dasharray:2 4; opacity:0.55; }
+.zone-lbl { fill:var(--muted); font-size:9.5px; font-weight:700; opacity:0.55; }
+.grid-line { stroke:var(--border); stroke-width:0.8; stroke-dasharray:3 3; opacity:0.65; }
+.tick-mark { stroke:var(--muted); stroke-width:1; }
+.axis-txt { fill:var(--muted); font-size:11px; }
+.axis-sub-txt { fill:var(--muted); font-size:9.8px; }
+.limit-ucl, .limit-lcl { stroke:var(--danger); stroke-width:1.5; stroke-dasharray:6 4; }
+.limit-cl { stroke:var(--accent); stroke-width:1.6; stroke-dasharray:5 3; }
+.limit-txt { font-size:10.5px; font-weight:700; }
+.lbl-danger { fill:var(--danger); }
+.lbl-accent { fill:var(--accent); }
+.lbl-primary { fill:var(--primary); }
+.lbl-warn { fill:var(--warn); }
+.series-line { stroke:var(--primary); stroke-width:1.9; stroke-linejoin:round; }
+.series-line-thin { stroke:var(--primary); stroke-width:1.15; opacity:0.55; stroke-linejoin:round; }
+.dot-ok, .dot-ok-sm { fill:var(--primary); cursor:pointer; }
+.dot-viol-static { fill:var(--danger); stroke:#fff; stroke-width:1.2; }
+@keyframes pulseRing { 0%, 100% { r:7; opacity:0.55; } 50% { r:11; opacity:0.15; } }
+.viol-halo { fill:var(--danger); opacity:0.35; animation:pulseRing 2s ease-in-out infinite; }
+.dot-viol { fill:var(--danger); stroke:#fff; stroke-width:1.5; cursor:pointer; }
+.viol-tag { fill:var(--danger); font-size:9.5px; font-weight:800; }
+.crosshair-v { stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; opacity:0; pointer-events:none; transition:opacity .12s; }
+.crosshair-v.show { opacity:0.8; }
+
+.oos-zone { fill:rgba(239,68,68,0.09); }
+.hist-bar { fill:var(--primary); opacity:0.75; }
+.hist-bar-oos { fill:var(--danger); opacity:0.84; }
+.curve-within { stroke:var(--accent); stroke-width:2.4; }
+.curve-overall { stroke:var(--warn); stroke-width:2.1; stroke-dasharray:5 4; }
+.curve-overall-solid { stroke:var(--warn); stroke-width:2.2; }
+.spec-line { stroke:var(--danger); stroke-width:1.7; stroke-dasharray:5 3; }
+.target-line { stroke:var(--accent); stroke-width:1.7; stroke-dasharray:4 3; }
+.mean-line { stroke:var(--primary); stroke-width:1.5; }
+.spec-txt { font-size:10.5px; font-weight:700; }
+.cap-overlay { fill:var(--card); fill-opacity:0.92; stroke:var(--border); stroke-width:1.1; }
+.cap-ov-hdr { fill:var(--muted); font-size:9.5px; font-weight:800; letter-spacing:0.05em; }
+.cap-ov-lbl { fill:var(--muted); font-size:10.5px; }
+.cap-ov-val { fill:var(--text); }
+
+.pareto-bar-vital { fill:var(--warn); opacity:0.9; }
+.pareto-bar { fill:var(--primary); opacity:0.65; }
+.bar-val-txt { fill:var(--text); font-size:10.5px; font-weight:700; paint-order:stroke; stroke:var(--plot); stroke-width:3px; stroke-linejoin:round; }
+.cum-lbl { fill:var(--warn); font-size:10px; font-weight:700; paint-order:stroke; stroke:var(--plot); stroke-width:3px; stroke-linejoin:round; }
+.pill-danger-bg { fill:rgba(239,68,68,0.18); stroke:var(--danger); stroke-width:1; }
+.pill-danger-txt { fill:var(--danger); font-size:10px; font-weight:700; }
+.dot-cum { fill:var(--warn); stroke:var(--bg); stroke-width:1.2; }
+.dot-outlier { fill:none; stroke:var(--danger); stroke-width:1.6; }
+
+.box-whisker { stroke:var(--muted); stroke-width:1.5; }
+.box-rect { fill:var(--primary); fill-opacity:0.38; stroke:var(--primary); stroke-width:1.6; }
+.box-rect-warn { fill:var(--warn); fill-opacity:0.38; stroke:var(--warn); stroke-width:1.7; }
+.box-med { stroke:var(--warn); stroke-width:2.5; }
+
+.fish-spine { stroke:var(--text); stroke-width:3.2; }
+.fish-arrow { fill:var(--text); }
+.fish-head { fill:var(--danger); fill-opacity:0.16; stroke:var(--danger); stroke-width:2; }
+.fish-head-txt { fill:var(--text); font-size:12.5px; font-weight:700; }
+.fish-cat-txt { fill:var(--text); font-size:11px; font-weight:700; }
+.fish-cause-txt { fill:var(--text); font-size:10.5px; opacity:0.92; }
+
+.viol-box { margin-top:12px; font-size:0.84rem; }
+.viol-box summary { cursor:pointer; font-weight:700; color:var(--warn); margin-bottom:8px; }
+.pill-bar { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.rule-pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:0.74rem; font-weight:700; }
+.r-sev-1 { background:rgba(239,68,68,0.2); color:var(--danger); border:1px solid rgba(239,68,68,0.45); }
+.r-sev-2 { background:rgba(249,115,22,0.18); color:#fb923c; border:1px solid rgba(249,115,22,0.4); }
+.r-sev-3 { background:rgba(245,158,11,0.18); color:var(--warn); border:1px solid rgba(245,158,11,0.4); }
+.r-sev-4 { background:rgba(56,189,248,0.18); color:var(--primary); border:1px solid rgba(56,189,248,0.4); }
+[data-theme="light"] .r-sev-2 { color:#c2410c; }
+.tbl-scroll { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:0.81rem; }
+th, td { border:1px solid var(--border); padding:7px 10px; text-align:left; }
+th { background:var(--plot); font-weight:700; }
+.num-cell { font-weight:700; text-align:right; }
+tr.row-crit { background:rgba(239,68,68,0.08); }
+tr.row-high { background:rgba(249,115,22,0.07); }
+tr.row-med { background:rgba(245,158,11,0.06); }
+tr.row-info { background:rgba(56,189,248,0.05); }
+.ok-note { color:var(--accent); font-size:0.86rem; font-weight:600; margin:10px 0 0; }
+
+#tip-bar {
+  position:fixed; pointer-events:none; background:var(--card); color:var(--text);
+  border:1px solid var(--primary); padding:7px 12px; border-radius:8px; font-size:0.81rem;
+  font-weight:600; box-shadow:0 8px 24px rgba(0,0,0,0.35); display:none; z-index:99; max-width:360px;
+}
+.back-top {
+  position:fixed; bottom:20px; right:22px; width:40px; height:40px; border-radius:50%;
+  background:var(--card); color:var(--primary); border:1px solid var(--primary);
+  font-size:1.1rem; font-weight:700; cursor:pointer; box-shadow:var(--shadow); display:none; z-index:90;
+}
+footer.report-ftr {
+  margin-top:24px; padding-top:14px; border-top:1px solid var(--border);
+  display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:0.78rem; color:var(--muted);
+}
+
+@media print {
+  @page { size:A4 landscape; margin:10mm; }
+  :root {
+    --bg:#ffffff; --card:#ffffff; --plot:#f8fafc; --text:#0f172a; --muted:#475569;
+    --border:#cbd5e1; --primary:#0284c7; --accent:#059669; --warn:#d97706; --danger:#dc2626;
+  }
+  body { background:#fff !important; color:#000 !important; padding:0; }
+  .toc-rail, .hdr-btns, .card-actions, #tip-bar, .back-top { display:none !important; }
+  .card, .kpi, .exec-banner { box-shadow:none !important; break-inside:avoid; animation:none !important; }
+  .viol-halo { animation:none !important; }
+}
+</style>
+</head>
+<body>
+<div class="layout-shell">
+  <aside class="toc-rail" aria-label="Mục lục báo cáo">
+    <div class="toc-title">Điều hướng báo cáo</div>
+    <a href="#sec-summary" class="toc-link">Tổng quan KPI</a><a href="#sec-ctrl-primary" class="toc-link">1. Biểu đồ kiểm soát</a>
+  </aside>
+  <main class="main-col">
+    <header>
+      <div>
+        <h1>Attribute P-Chart Defect Analysis</h1>
+        <div class="meta">Nguồn: test_defects.csv · Sheet: test_defects.csv · Biểu đồ: P · Xuất lúc: 2026-11-30 15:31</div>
+      </div>
+      <div class="hdr-btns">
+        <button onclick="toggleTheme()">Đổi Dark / Light</button>
+        <button onclick="window.print()">In / Xuất PDF</button>
+      </div>
+    </header>
+    
+    <section class="exec-banner verdict-warn">
+        <div class="exec-main">
+            <div class="exec-title-row">
+                <span class="exec-icon">⚠️</span>
+                <div>
+                    <div class="exec-eyebrow">KẾT LUẬN TỔNG QUAN SIX SIGMA</div>
+                    <h2 class="exec-verdict">CẦN KIỂM SOÁT &amp; GIẢM LỖI</h2>
+                </div>
+            </div>
+            <ul class="exec-insights"><li><b>Hiệu suất lỗi:</b> 67 lỗi / 4,600 đơn vị (1.4565%, DPMO=14,565).</li><li><b>Tín hiệu kiểm soát (P):</b> 1 điểm vi phạm Nelson (R1×1).</li></ul>
+        </div>
+        <div class="exec-hero"><span>Sigma</span><strong>3.68σ</strong></div>
+    </section>
+    <section id="sec-summary" class="kpi-grid"><div class="kpi kpi-info"><span class="k-lbl">Sản lượng kiểm</span><span class="k-val">4,600</span><span class="k-sub">Số điểm SPC: 20</span></div><div class="kpi kpi-warn"><span class="k-lbl">Tổng lỗi / Tỷ lệ</span><span class="k-val">67 (1.4565%)</span><svg class="kpi-bar" viewBox="0 0 160 8" preserveAspectRatio="none"><rect x="0" y="1" width="160" height="6" rx="3" fill="var(--plot)"/><rect x="0" y="1" width="157.7" height="6" rx="3" class="fill-warn"/></svg><span class="k-sub">Yield: 98.5435%</span></div><div class="kpi kpi-warn"><span class="k-lbl">DPMO & Sigma Level</span><span class="k-val">3.682σ</span><span class="k-sub">DPMO: 14,565</span></div><div class="kpi kpi-bad"><span class="k-lbl">Trạng thái (P)</span><span class="k-val">1 vi phạm Nelson</span><span class="k-sub">CL: 0.0146</span></div></section>
+    
+        <section id="sec-ctrl-primary" class="card">
+            <div class="card-head">
+                <div class="card-title-grp">
+                    <span class="step-num">1</span>
+                    <div><h2>Biểu đồ kiểm soát: P-Chart (Tỷ lệ sản phẩm lỗi)</h2><p class="card-sub">Đường tâm CL &amp; giới hạn kiểm soát ±3σ (P)</p></div>
+                </div>
+                <div class="card-actions">
+                    <button onclick="downloadSvg('svg-ctrl-primary')" title="Tải xuống SVG vector">SVG</button>
+                    <button onclick="downloadPng('svg-ctrl-primary')" title="Tải xuống ảnh PNG nét cao">PNG</button>
+                </div>
+            </div>
+            <div class="svg-wrap"><svg id="svg-ctrl-primary" class="spc-svg" viewBox="0 0 920 336" xmlns="http://www.w3.org/2000/svg">
+<g class="svg-legend">
+<line x1="68.0" y1="16.0" x2="84.0" y2="16.0" class="series-line"/>
+<text x="89.0" y="19.5" class="legend-txt">Giá trị đo</text>
+<line x1="165.0" y1="16.0" x2="181.0" y2="16.0" class="limit-cl" stroke-dasharray="4 3"/>
+<text x="186.0" y="19.5" class="legend-txt">CL (Đường tâm)</text>
+<line x1="287.2" y1="16.0" x2="303.2" y2="16.0" class="limit-ucl" stroke-dasharray="4 3"/>
+<text x="308.2" y="19.5" class="legend-txt">UCL / LCL (±3σ)</text>
+<circle cx="423.7" cy="16.0" r="4" class="dot-viol-static"/>
+<text x="436.7" y="19.5" class="legend-txt">Vi phạm Nelson</text>
+</g>
+<rect x="68" y="42" width="744" height="252" rx="4" class="plot-bg"/>
+<line x1="68" y1="294.0" x2="812" y2="294.0" class="grid-line"/>
+<text x="60" y="298.0" text-anchor="end" class="axis-txt">0.0000</text>
+<line x1="68" y1="231.0" x2="812" y2="231.0" class="grid-line"/>
+<text x="60" y="235.0" text-anchor="end" class="axis-txt">0.0115</text>
+<line x1="68" y1="168.0" x2="812" y2="168.0" class="grid-line"/>
+<text x="60" y="172.0" text-anchor="end" class="axis-txt">0.0229</text>
+<line x1="68" y1="105.0" x2="812" y2="105.0" class="grid-line"/>
+<text x="60" y="109.0" text-anchor="end" class="axis-txt">0.0344</text>
+<line x1="68" y1="42.0" x2="812" y2="42.0" class="grid-line"/>
+<text x="60" y="46.0" text-anchor="end" class="axis-txt">0.0458</text>
+<path d="M68.0,80.7 H87.6 L87.6,86.4 H126.7 L126.7,91.4 H165.9 L165.9,74.2 H205.1 L205.1,80.7 H244.2 L244.2,86.4 H283.4 L283.4,91.4 H322.5 L322.5,74.2 H361.7 L361.7,80.7 H400.8 L400.8,86.4 H440.0 L440.0,91.4 H479.2 L479.2,74.2 H518.3 L518.3,80.7 H557.5 L557.5,86.4 H596.6 L596.6,91.4 H635.8 L635.8,74.2 H674.9 L674.9,80.7 H714.1 L714.1,86.4 H753.3 L753.3,91.4 H792.4 L792.4,74.2 H812.0" fill="none" class="limit-ucl"/>
+<line x1="68" y1="213.9" x2="812" y2="213.9" class="limit-cl"/>
+<path d="M68.0,294.0 H87.6 L87.6,294.0 H126.7 L126.7,294.0 H165.9 L165.9,294.0 H205.1 L205.1,294.0 H244.2 L244.2,294.0 H283.4 L283.4,294.0 H322.5 L322.5,294.0 H361.7 L361.7,294.0 H400.8 L400.8,294.0 H440.0 L440.0,294.0 H479.2 L479.2,294.0 H518.3 L518.3,294.0 H557.5 L557.5,294.0 H596.6 L596.6,294.0 H635.8 L635.8,294.0 H674.9 L674.9,294.0 H714.1 L714.1,294.0 H753.3 L753.3,294.0 H792.4 L792.4,294.0 H812.0" fill="none" class="limit-lcl"/>
+<text x="819" y="87.1" class="limit-txt lbl-danger">UCL≈0.0383</text>
+<text x="819" y="217.9" class="limit-txt lbl-accent">CL: 0.0146</text>
+<text x="819" y="298.0" class="limit-txt lbl-danger">LCL≈0.0000</text>
+<polyline points="68.0,219.0 107.2,202.4 146.3,251.7 185.5,211.5 224.6,194.0 263.8,248.2 302.9,230.6 342.1,184.0 381.3,244.0 420.4,225.3 459.6,209.4 498.7,239.0 537.9,219.0 577.1,64.9 616.2,251.7 655.4,211.5 694.5,194.0 733.7,248.2 772.8,230.6 812.0,184.0" fill="none" class="series-line"/>
+<line id="ch-svg-ctrl-primary" x1="68" y1="42" x2="68" y2="294" class="crosshair-v"/>
+<circle cx="68.0" cy="219.0" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="68.0" data-tip="#1 (2026-11-01 00:00): 0.0136"><title>#1 (2026-11-01 00:00): 0.0136</title></circle>
+<circle cx="107.2" cy="202.4" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="107.2" data-tip="#2 (2026-11-02 00:00): 0.0167"><title>#2 (2026-11-02 00:00): 0.0167</title></circle>
+<circle cx="146.3" cy="251.7" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="146.3" data-tip="#3 (2026-11-03 00:00): 0.0077"><title>#3 (2026-11-03 00:00): 0.0077</title></circle>
+<circle cx="185.5" cy="211.5" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="185.5" data-tip="#4 (2026-11-04 00:00): 0.0150"><title>#4 (2026-11-04 00:00): 0.0150</title></circle>
+<circle cx="224.6" cy="194.0" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="224.6" data-tip="#5 (2026-11-05 00:00): 0.0182"><title>#5 (2026-11-05 00:00): 0.0182</title></circle>
+<circle cx="263.8" cy="248.2" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="263.8" data-tip="#6 (2026-11-06 00:00): 0.0083"><title>#6 (2026-11-06 00:00): 0.0083</title></circle>
+<circle cx="302.9" cy="230.6" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="302.9" data-tip="#7 (2026-11-07 00:00): 0.0115"><title>#7 (2026-11-07 00:00): 0.0115</title></circle>
+<circle cx="342.1" cy="184.0" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="342.1" data-tip="#8 (2026-11-08 00:00): 0.0200"><title>#8 (2026-11-08 00:00): 0.0200</title></circle>
+<circle cx="381.3" cy="244.0" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="381.3" data-tip="#9 (2026-11-09 00:00): 0.0091"><title>#9 (2026-11-09 00:00): 0.0091</title></circle>
+<circle cx="420.4" cy="225.3" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="420.4" data-tip="#10 (2026-11-10 00:00): 0.0125"><title>#10 (2026-11-10 00:00): 0.0125</title></circle>
+<circle cx="459.6" cy="209.4" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="459.6" data-tip="#11 (2026-11-11 00:00): 0.0154"><title>#11 (2026-11-11 00:00): 0.0154</title></circle>
+<circle cx="498.7" cy="239.0" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="498.7" data-tip="#12 (2026-11-12 00:00): 0.0100"><title>#12 (2026-11-12 00:00): 0.0100</title></circle>
+<circle cx="537.9" cy="219.0" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="537.9" data-tip="#13 (2026-11-13 00:00): 0.0136"><title>#13 (2026-11-13 00:00): 0.0136</title></circle>
+<circle cx="577.1" cy="64.9" r="8.5" class="viol-halo"/>
+<circle cx="577.1" cy="64.9" r="4.8" class="dot-viol dot-interactive" data-chart="svg-ctrl-primary" data-x="577.1" data-tip="#14 (2026-11-14 00:00): 0.0417 | Vi phạm R1"><title>#14 (2026-11-14 00:00): 0.0417 | Vi phạm R1</title></circle>
+<text x="577.1" y="55.9" text-anchor="middle" class="viol-tag">R1</text>
+<circle cx="616.2" cy="251.7" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="616.2" data-tip="#15 (2026-11-15 00:00): 0.0077"><title>#15 (2026-11-15 00:00): 0.0077</title></circle>
+<circle cx="655.4" cy="211.5" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="655.4" data-tip="#16 (2026-11-16 00:00): 0.0150"><title>#16 (2026-11-16 00:00): 0.0150</title></circle>
+<circle cx="694.5" cy="194.0" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="694.5" data-tip="#17 (2026-11-17 00:00): 0.0182"><title>#17 (2026-11-17 00:00): 0.0182</title></circle>
+<circle cx="733.7" cy="248.2" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="733.7" data-tip="#18 (2026-11-18 00:00): 0.0083"><title>#18 (2026-11-18 00:00): 0.0083</title></circle>
+<circle cx="772.8" cy="230.6" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="772.8" data-tip="#19 (2026-11-19 00:00): 0.0115"><title>#19 (2026-11-19 00:00): 0.0115</title></circle>
+<circle cx="812.0" cy="184.0" r="2.8" class="dot-ok dot-interactive" data-chart="svg-ctrl-primary" data-x="812.0" data-tip="#20 (2026-11-20 00:00): 0.0200"><title>#20 (2026-11-20 00:00): 0.0200</title></circle>
+<line x1="68.0" y1="294" x2="68.0" y2="298" class="tick-mark"/>
+<text x="68.0" y="312" text-anchor="middle" class="axis-txt">2026-11-01 00:00</text>
+<line x1="185.5" y1="294" x2="185.5" y2="298" class="tick-mark"/>
+<text x="185.5" y="312" text-anchor="middle" class="axis-txt">2026-11-04 00:00</text>
+<line x1="342.1" y1="294" x2="342.1" y2="298" class="tick-mark"/>
+<text x="342.1" y="312" text-anchor="middle" class="axis-txt">2026-11-08 00:00</text>
+<line x1="498.7" y1="294" x2="498.7" y2="298" class="tick-mark"/>
+<text x="498.7" y="312" text-anchor="middle" class="axis-txt">2026-11-12 00:00</text>
+<line x1="655.4" y1="294" x2="655.4" y2="298" class="tick-mark"/>
+<text x="655.4" y="312" text-anchor="middle" class="axis-txt">2026-11-16 00:00</text>
+<line x1="812.0" y1="294" x2="812.0" y2="298" class="tick-mark"/>
+<text x="812.0" y="312" text-anchor="middle" class="axis-txt">2026-11-20 00:00</text>
+</svg></div>
+            <details open class="viol-box">
+        <summary>Chi tiết vi phạm 8 luật Nelson (Hiển thị 1/1 điểm)</summary>
+        <div class="pill-bar"><span class="rule-pill r-sev-1">Rule 1: 1 điểm</span></div>
+        <div class="tbl-scroll"><table><thead><tr><th>#</th><th>Nhãn</th><th>Giá trị</th><th>Luật</th><th>Ý nghĩa & Khuyến nghị</th></tr></thead>
+        <tbody><tr class="row-crit"><td>14</td><td>2026-11-14 00:00</td><td class="num-cell">0.042</td><td><span class="rule-pill r-sev-1">Rule 1</span></td><td>Rule 1: Điểm vượt ngoài giới hạn kiểm soát ±3σ (UCL/LCL)</td></tr></tbody></table></div></details>
+        </section>
+    <footer class="report-ftr">
+      <span>Six Sigma &amp; SPC Analytics v2.0 · AIAG 2nd Ed. &amp; 8 Nelson Rules</span>
+      <span>Spider Man Dev Lead Report · 2026-11-30 15:31</span>
+    </footer>
+  </main>
+</div>
+<div id="tip-bar"></div>
+<button id="back-top" class="back-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Về đầu trang">↑</button>
+<script>
+const THEME_KEY = 'six_sigma_report_theme:' + (location.pathname || 'default');
+(function initTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'light' || saved === 'dark') document.documentElement.setAttribute('data-theme', saved);
+  } catch (e) {}
+})();
+
+function toggleTheme() {
+  const r = document.documentElement;
+  const next = r.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  r.setAttribute('data-theme', next);
+  try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+}
+
+function serializeSvgWithStyle(id) {
+  const svg = document.getElementById(id);
+  const clone = svg.cloneNode(true);
+  const cs = getComputedStyle(document.documentElement);
+  const vars = ['--bg','--card','--plot','--text','--muted','--border','--primary','--accent','--warn','--danger'];
+  const resolved = vars.map(v => `${v}:${cs.getPropertyValue(v).trim()};`).join(' ');
+  const bg = cs.getPropertyValue('--card').trim() || '#131c31';
+  clone.style.background = bg;
+  const rawCss = Array.from(document.querySelectorAll('style')).map(s => s.textContent).join('\n');
+  const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+  style.textContent = rawCss + `\n:root { ${resolved} }`;
+  clone.insertBefore(style, clone.firstChild);
+  return new XMLSerializer().serializeToString(clone);
+}
+
+function downloadSvg(id) {
+  const blob = new Blob([serializeSvgWithStyle(id)], { type: 'image/svg+xml;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = id + '.svg'; a.click();
+}
+
+function downloadPng(id) {
+  const svgStr = serializeSvgWithStyle(id);
+  const img = new Image();
+  const url = URL.createObjectURL(new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' }));
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1840;
+    canvas.height = Math.round(1840 * ((img.height || 340) / (img.width || 920)));
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
+    canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = id + '.png'; a.click(); });
+  };
+  img.src = url;
+}
+
+const tipBar = document.getElementById('tip-bar');
+let activeCh = null;
+function positionTip(e) {
+  const pad = 14;
+  let x = e.clientX + pad, y = e.clientY + pad;
+  const r = tipBar.getBoundingClientRect();
+  if (x + r.width > window.innerWidth - 10) x = e.clientX - r.width - pad;
+  if (y + r.height > window.innerHeight - 10) y = e.clientY - r.height - pad;
+  tipBar.style.left = Math.max(8, x) + 'px';
+  tipBar.style.top = Math.max(8, y) + 'px';
+}
+
+document.addEventListener('mouseover', e => {
+  const t = e.target.closest('[data-tip]');
+  if (t) {
+    tipBar.textContent = t.getAttribute('data-tip');
+    tipBar.style.display = 'block';
+    positionTip(e);
+    const cid = t.getAttribute('data-chart');
+    const xv = t.getAttribute('data-x');
+    if (cid && xv) {
+      const ch = document.getElementById('ch-' + cid);
+      if (ch) { ch.setAttribute('x1', xv); ch.setAttribute('x2', xv); ch.classList.add('show'); activeCh = ch; }
+    }
+  }
+});
+
+document.addEventListener('mousemove', e => {
+  if (tipBar.style.display === 'block') positionTip(e);
+});
+
+document.addEventListener('mouseout', e => {
+  if (e.target.closest('[data-tip]')) {
+    tipBar.style.display = 'none';
+    if (activeCh) { activeCh.classList.remove('show'); activeCh = null; }
+  }
+});
+
+const backTop = document.getElementById('back-top');
+window.addEventListener('scroll', () => {
+  backTop.style.display = window.scrollY > 360 ? 'block' : 'none';
+}, { passive: true });
+</script>
+</body>
+</html>
