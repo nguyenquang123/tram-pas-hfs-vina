@@ -14,6 +14,7 @@ let paretoChartInstance = null;
 let rawData = [];
 let currentFilteredData = [];
 let currentCleanData = [];
+let _stdNeedsRefresh = false;
 
 // Shared Parsing & Safety Utilities
 function parseNumeric(val) {
@@ -254,8 +255,13 @@ themeToggle.addEventListener('click', () => {
     commonOptions.scales.y.ticks.color = chartColors.text;
 
     if (rawData.length > 0) {
-        renderGlobalOverview();
-        applyFilters(false);
+        if (dashboardView.style.display !== 'none') {
+            _stdNeedsRefresh = false;
+            renderGlobalOverview();
+            applyFilters(false);
+        } else {
+            _stdNeedsRefresh = true;
+        }
     }
     if (typeof refreshNewlineDashboard === 'function') {
         refreshNewlineDashboard();
@@ -278,8 +284,13 @@ langSwitch.addEventListener('change', (e) => {
         filterMaSP.value = currMaSP;
         filterItemCode.value = currItemCode;
 
-        renderGlobalOverview();
-        applyFilters(false);
+        if (dashboardView.style.display !== 'none') {
+            _stdNeedsRefresh = false;
+            renderGlobalOverview();
+            applyFilters(false);
+        } else {
+            _stdNeedsRefresh = true;
+        }
     }
 });
 
@@ -523,7 +534,7 @@ function getExportChartList() {
             { title: 'Position TT Stability', inst: nlCharts.pos }
         );
     }
-    return list.filter(c => c.inst);
+    return list.filter(c => c.inst && c.inst.ctx && c.inst.canvas && c.inst.canvas.width > 0 && c.inst.canvas.height > 0);
 }
 
 async function exportToExcel() {
@@ -610,7 +621,7 @@ async function exportToExcel() {
     }
 }
 
-function exportToPPT() {
+async function exportToPPT() {
     const PptxCtor = window.PptxGenJS || window.pptxgen;
     if (typeof PptxCtor === 'undefined') {
         alert("PptxGenJS is not loaded!");
@@ -621,23 +632,36 @@ function exportToPPT() {
         alert("Chưa có biểu đồ nào để xuất.");
         return;
     }
-    const pptx = new PptxCtor();
-    pptx.layout = 'LAYOUT_WIDE';
-
-    for (let i = 0; i < charts.length; i += 2) {
-        const slide = pptx.addSlide();
-        const left = charts[i];
-        slide.addText(left.title, { x: 0.5, y: 0.3, w: 6, h: 0.5, fontSize: 16, bold: true, color: '363636' });
-        slide.addImage({ data: left.inst.toBase64Image(), x: 0.5, y: 0.9, w: 6, h: 3.8 });
-
-        const right = charts[i + 1];
-        if (right) {
-            slide.addText(right.title, { x: 6.8, y: 0.3, w: 6, h: 0.5, fontSize: 16, bold: true, color: '363636' });
-            slide.addImage({ data: right.inst.toBase64Image(), x: 6.8, y: 0.9, w: 6, h: 3.8 });
-        }
+    const loadingOverlay = document.getElementById('loading-overlay');
+    const loadingText = loadingOverlay ? loadingOverlay.querySelector('.loading-text') : null;
+    if (loadingOverlay) {
+        if (loadingText) loadingText.textContent = 'Đang tạo file PowerPoint...';
+        loadingOverlay.classList.remove('hidden');
     }
+    try {
+        const pptx = new PptxCtor();
+        pptx.layout = 'LAYOUT_WIDE';
 
-    pptx.writeFile({ fileName: 'ATM_Dashboard_Report.pptx' });
+        for (let i = 0; i < charts.length; i += 2) {
+            const slide = pptx.addSlide();
+            const left = charts[i];
+            slide.addText(left.title, { x: 0.5, y: 0.3, w: 6, h: 0.5, fontSize: 16, bold: true, color: '363636' });
+            slide.addImage({ data: left.inst.toBase64Image(), x: 0.5, y: 0.9, w: 6, h: 3.8 });
+
+            const right = charts[i + 1];
+            if (right) {
+                slide.addText(right.title, { x: 6.8, y: 0.3, w: 6, h: 0.5, fontSize: 16, bold: true, color: '363636' });
+                slide.addImage({ data: right.inst.toBase64Image(), x: 6.8, y: 0.9, w: 6, h: 3.8 });
+            }
+        }
+
+        await pptx.writeFile({ fileName: 'ATM_Dashboard_Report.pptx' });
+    } catch (err) {
+        console.error(err);
+        alert("Lỗi khi xuất PowerPoint: " + (err && err.message ? err.message : String(err)));
+    } finally {
+        if (loadingOverlay) loadingOverlay.classList.add('hidden');
+    }
 }
 
 function exportToWord() {
@@ -656,11 +680,17 @@ function exportToWord() {
 
     const sourceHTML = header + imagesHtml + footer;
     const blob = new Blob(['\uFEFF', sourceHTML], { type: 'application/msword' });
+    if (typeof saveAs === 'function') {
+        saveAs(blob, 'ATM_Dashboard_Report.doc');
+        return;
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = 'ATM_Dashboard_Report.doc';
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
@@ -689,6 +719,11 @@ function activateTab(viewId) {
     dashboardView.style.display = viewId === 'dashboard-view' ? 'block' : 'none';
     const nlView = document.getElementById('newline-view');
     if (nlView) nlView.style.display = viewId === 'newline-view' ? 'block' : 'none';
+    if (viewId === 'dashboard-view' && _stdNeedsRefresh && rawData.length > 0) {
+        _stdNeedsRefresh = false;
+        renderGlobalOverview();
+        applyFilters(false);
+    }
 }
 
 function applyParsedPayload(payload, loadingOverlay) {
@@ -1178,7 +1213,7 @@ function updateDashboard(dataToRender, switchTab = true) {
 // Chart Rendering
 function renderModelChart(counts) {
     const ctx = document.getElementById('modelChart').getContext('2d');
-    if (modelChartInstance) modelChartInstance.destroy();
+    if (modelChartInstance) { modelChartInstance.destroy(); modelChartInstance = null; }
 
     const labels = Object.keys(counts);
     const data = Object.values(counts);
@@ -1212,7 +1247,7 @@ function renderModelChart(counts) {
                 y: {
                     ...commonOptions.scales.y,
                     beginAtZero: true,
-                    ticks: { stepSize: 1, color: chartColors.text }
+                    ticks: { precision: 0, color: chartColors.text }
                 }
             }
         }
@@ -1221,7 +1256,7 @@ function renderModelChart(counts) {
 
 function renderParetoChart(dataToRender) {
     const ctx = document.getElementById('paretoChart').getContext('2d');
-    if (paretoChartInstance) paretoChartInstance.destroy();
+    if (paretoChartInstance) { paretoChartInstance.destroy(); paretoChartInstance = null; }
 
     const counts = {};
     dataToRender.forEach(item => {
@@ -1305,7 +1340,7 @@ function renderParetoChart(dataToRender) {
 
 function renderLOBChartBasic(data, workerFreqs, taktAvg, posIndices, posNums) {
     const ctx = document.getElementById('lobChart').getContext('2d');
-    if (lobChartInstance) lobChartInstance.destroy();
+    if (lobChartInstance) { lobChartInstance.destroy(); lobChartInstance = null; }
 
     const indices = posIndices || data.map((_, i) => i);
     const activeData = indices.map(i => data[i]);
@@ -1361,7 +1396,7 @@ function renderLOBChartBasic(data, workerFreqs, taktAvg, posIndices, posNums) {
 
 function renderStabilityChartBasic(hourlyCounts) {
     const ctx = document.getElementById('stabilityChart').getContext('2d');
-    if (stabilityChartInstance) stabilityChartInstance.destroy();
+    if (stabilityChartInstance) { stabilityChartInstance.destroy(); stabilityChartInstance = null; }
 
     const labels = Array.from({ length: 24 }, (_, i) => `${i}:00`);
 
@@ -1397,7 +1432,7 @@ function renderStabilityChartBasic(hourlyCounts) {
 
 function renderComparisonChartBasic(data) {
     const ctx = document.getElementById('comparisonChart').getContext('2d');
-    if (comparisonChartInstance) comparisonChartInstance.destroy();
+    if (comparisonChartInstance) { comparisonChartInstance.destroy(); comparisonChartInstance = null; }
 
     const displayData = data.slice(-50);
     const labels = displayData.map(d => String(d.serial).length > 4 ? '...' + String(d.serial).slice(-4) : String(d.serial));
@@ -1442,7 +1477,7 @@ function renderComparisonChartBasic(data) {
 
 function renderFatigueChartBasic(data) {
     const ctx = document.getElementById('fatigueChart').getContext('2d');
-    if (fatigueChartInstance) fatigueChartInstance.destroy();
+    if (fatigueChartInstance) { fatigueChartInstance.destroy(); fatigueChartInstance = null; }
 
     const sortedData = [...data].filter(d => d.endTime).sort((a, b) => a.endTime - b.endTime);
     if (sortedData.length === 0) return;
@@ -1505,7 +1540,7 @@ function renderFatigueChartBasic(data) {
 
 function renderBoxPlotAdvanced(allData, cleanData, workerFreqs, taktAvg, posIndices, posNums) {
     const ctx = document.getElementById('boxplotChart').getContext('2d');
-    if (boxplotChartInstance) boxplotChartInstance.destroy();
+    if (boxplotChartInstance) { boxplotChartInstance.destroy(); boxplotChartInstance = null; }
 
     if (allData.length === 0) return;
     const numPositions = allData[0].lineTimes.length;
@@ -1559,7 +1594,7 @@ function renderBoxPlotAdvanced(allData, cleanData, workerFreqs, taktAvg, posIndi
 
 function renderHistogramAdvanced(cleanData) {
     const ctx = document.getElementById('histogramChart').getContext('2d');
-    if (histogramChartInstance) histogramChartInstance.destroy();
+    if (histogramChartInstance) { histogramChartInstance.destroy(); histogramChartInstance = null; }
 
     const cycleTimes = cleanData.map(d => d.totalWorkingTime).filter(t => t > 0);
     if (cycleTimes.length === 0) return;
@@ -1647,7 +1682,7 @@ function renderHistogramAdvanced(cleanData) {
 
 function renderScatterAdvanced(cleanData) {
     const ctx = document.getElementById('scatterChart').getContext('2d');
-    if (scatterChartInstance) scatterChartInstance.destroy();
+    if (scatterChartInstance) { scatterChartInstance.destroy(); scatterChartInstance = null; }
 
     const sampledIdx = downsampleIndices(cleanData.length, 1500);
     const scatterData = sampledIdx.map(i => ({ x: cleanData[i].st, y: cleanData[i].totalWorkingTime, serial: cleanData[i].serial }));
@@ -1680,7 +1715,7 @@ function renderScatterAdvanced(cleanData) {
 
 function renderControlChartAdvanced(cleanData) {
     const ctx = document.getElementById('controlChart').getContext('2d');
-    if (controlChartInstance) controlChartInstance.destroy();
+    if (controlChartInstance) { controlChartInstance.destroy(); controlChartInstance = null; }
 
     const sortedData = [...cleanData].filter(d => d.endTime).sort((a, b) => a.endTime - b.endTime);
     if (sortedData.length === 0) return;
@@ -1802,13 +1837,15 @@ function renderOutliers(data, iqrUpper) {
     const displayOutliers = outliers.slice(0, 15);
 
     displayOutliers.forEach(item => {
-        const ratio = (item.totalWorkingTime / (item.st || 1)).toFixed(1);
+        const statusTxt = item.st > 0
+            ? `${escapeHtml(t('status_over'))} ${(item.totalWorkingTime / item.st).toFixed(1)}x`
+            : '> IQR';
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td>${escapeHtml(item.serial)}</td>
             <td>${item.st.toFixed(1)}</td>
             <td><strong>${item.totalWorkingTime.toFixed(1)}</strong></td>
-            <td><span class="status-badge status-danger">${escapeHtml(t('status_over'))} ${ratio}x</span></td>
+            <td><span class="status-badge status-danger">${statusTxt}</span></td>
         `;
         tbody.appendChild(tr);
     });

@@ -591,6 +591,9 @@ body.light-theme .section-divider {
     .kpi-details h3, .chart-header p, .data-table th {
         color: #555 !important;
     }
+    .app-container h1, .app-container h2, .app-container h3, .app-container p {
+        color: #111827 !important;
+    }
     .data-table th {
         background: #f0f0f0 !important;
     }
